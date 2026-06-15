@@ -25,18 +25,21 @@
 | toyグリッド（run_experiment.py, smoke/light/full）＋勝負スライド4枚＋補助図 | ✅ |
 | 時系列convバックボーン（`--backbone conv`、Diffusion Policy風FiLM 1D-Conv） | ✅ |
 | 標準シミュ PushT（gym_pusht）：実機で学習→NFEスイープ→Pareto | ✅ **LT主張を実機で再現** |
-| 標準シミュ Lift（robosuite **1.4.1**固定）：実機で学習→NFEスイープ | ✅ **BC成功・LT主張を再現**（reg/flow/consistency=1.0、§4） |
-| PushT手法比較動画（同一シード10ep×4手法） | ✅ |
-| 敵対的セルフレビュー→重大1＋計15件修正、テスト18本 | ✅ |
-| pixi環境構築 | ✅ |
+| 標準シミュ Robomimic（**1.4.1**固定の一般アダプタ `tasks/robomimic.py`）：**Lift / Can / Square** | ✅ **BC成功・3タスクでLT主張＋順位入替を再現**（§3,§4） |
+| 手法比較動画：PushT（同一シード10ep×4手法）＋ **Lift（NFE=1、diff 0/6 vs 他 6/6）** | ✅ |
+| MeanFlow NFE=1 チューニング（`tune_meanflow.py`）：トレードオフ特性化＋knob化 | ✅ |
+| 敵対的セルフレビュー→重大1＋計15件修正、テスト20本 | ✅ |
+| pixi環境構築 ＋ robosuite 1.4.1 別env（`.venv-sim14`/`setup_lift14.sh`） | ✅ |
 
 ## 3. 主要結果（数値）
 - **toy（light, 3seed×6bench）**：obstacleで回帰=0.000（平均の破綻）。P(flow>diffusion)@NFE2=0.69[0.67,0.74]（有意）/@NFE5=1.0。consistency@1=0.84。順位入れ替え（arc→flow / 他→consistency）。
 - **few-step手法依存（NFE=1）**：consistency(蒸留)@1=0.84 vs **MeanFlow(from-scratch)@1=0.48**（toy）／0.83 vs 0.39（PushT）。MeanFlowはNFE=2で急上昇（PushT 0.92）。→「1ステップ化は手法依存」(PLAN2.5)を実証。MeanFlowはnaive-MSEで不安定→adaptive損失で安定化（`adaptive_p=0.5`）。
 - **PushT（conv, 実機, 3seed・主指標coverage）**：**flowが低NFEでdiffusionを圧倒**（NFE1 coverage 0.86 vs 0.08、diffusionはNFE≥5で追いつく）、consistency 1ステップ0.83、高NFEで三者~0.93。CI付き。CSV `results/results_sim_pusht_conv_r30_s3.csv` / 図 `fig_sim_pusht_pareto.png`。手法比較動画でflow最安定（成功5/10）、regressionはep3/ep7でcov0.00の完全失敗。
   - ⚠ **注意（再発防止済み）**：以前 pixi検証スモークが `results_sim_pusht.csv` を上書きした不具合あり。`run_sim.py` は設定タグ付き出力＋「より完全な既存結果を上書きしない」ガードを追加済み。
-- **Lift（conv, 実機, robosuite 1.4.1固定, 1seed・本番グリッド36分）**：**flowが低NFEでdiffusionを圧倒**（NFE=1 success 0.96 vs **0.04**、diffusionはNFE≥5で0.92）、consistency 1ステップ1.0、regression 1.0、高NFEで三者~0.96-1.0。Liftは単峰デモなのでregressionも解ける（PushT/toyの多峰崩壊と対照＝**タスク依存**）。CSV `results/results_sim_lift.csv`（旧0成功は版整合修正で解消、§4）。
-- 図：`figures/`（fig1〜6、fig_sim_pusht_pareto、fig_sim_lift_pareto、**fig_matrix**＝3bench×methods×NFEヒートマップ、pusht_videos/、**lift_videos/**）。CSV：`results/`。
+- **Robomimic Lift/Can/Square（conv, 実機, robosuite 1.4.1固定, 1seed, 5ヘッド）**：**低NFEで flow≫diffusion は3タスク頑健**（diffusion NFE=1 はすべて0.00、flow は Lift 0.96/Can 1.00/Square 0.68）。**難易度で像が変わる＝順位入替**：易しい Lift/Can は十分NFEで~1.0だが、**最難 Square は diffusion が NFE=50でも0.20**・**生成系では flow 最良(0.88)**・**単峰BCの regression が 0.84 で最強**（「生成方策が常勝ではない」PLAN留保）。few-stepもタスク依存：consistency は Lift 1.0→Square 0.20、MeanFlow は Lift NFE=1 0.96→Square 0.32(NFE=2で0.76)。CSV `results/results_sim_{lift,can,square}.csv`。
+- **MeanFlow NFE=1 のタスク依存（`tune_meanflow.py` の知見）**：時刻分布が NFE=1 のトレードオフを支配。logit-normal(既定)=単峰でよく較正（NFE=1 std≈σ）だが多峰NFE=1弱、uniform(`time_logit_std=0`)=多峰NFE=1を約2倍に改善（toy mean 0.21→0.46, arc 0.10→0.96）だが単峰で分散過大。→既定はlogit-normal維持＋uniformをknob化。**Liftで MeanFlow NFE=1=0.96** はこの「単峰較正良」と整合。
+- 図：`figures/`（fig1〜6、fig_sim_{pusht,lift,can,square}_pareto、**fig_matrix**＝**全5bench**×methods×NFEヒートマップ、{pusht,lift,**can,square**}_videos/）。CSV：`results/`。
+- **評価ルール（恒久）**：sim評価は**必ず SR＋動画の両方**を出す＝`scripts/evaluate.sh <bench>`（grid→`render_comparison.sh`）。動画(NFE=1)はLTの低NFE像を可視化：Can/Square とも **diffusion 0/6 vs flow/reg 6/6**、Square consistency 0/6（難タスクで蒸留無力）。CLAUDE.md Conventions 先頭に明記。
 - **スライド資産**：`python scripts/make_matrix.py`（CSVだけから再生成）／Lift比較動画は `render_one_method_lift.py`×4並列→`compose_comparison.py --render-dir data/render_lift --out figures/lift_videos`。**NFE=1で diffusion 0/6 vs flow/consistency/regression 6/6** を可視化。
 
 ## 4. 【解決済み】Lift が success=0 だった件（版整合の根本原因→修正）
@@ -53,12 +56,12 @@ train-obsとeval-obsがズレて共変量シフト→0成功だった。診断�
 `SIMULATORS.md §②`・`tasks/robomimic_lift.py` docstring に反映済み。
 
 ## 5. 次にできること（優先度順）
-1. ~~【Lift忠実化・本命】~~ ✅ **完了**（§4）：robosuite 1.4.1 を `.venv-sim14` に固定、`_get_env` を版分岐、BC成功。
-   残るとすれば **Lift多シード化でCI**（`bash scripts/run_lift14.sh --seeds 0 1 2`、~1.8hr）。
-2. **【スライド化・最有力】** PLAN Part0-5に図を貼る（fig1〜6＋PushT実機Pareto＋**Lift実機Pareto**＋手法比較動画）。
-   成果は出揃った：toy（多峰崩壊）／PushT（coverage）／Lift（success）の3層で flow>diffusion@低NFE を再現。
-3. **【MeanFlowのNFE=1改善】**（任意）時刻分布・`p_flow_ratio` チューニングで NFE=1 品質を上げる。
-4. （任意）PushTのMeanFlowに続き **LiftにもMeanFlow追加**（`--heads ... meanflow`）／2D-vs-3D・サンプル効率軸。
+- ~~Lift忠実化~~ ✅（§4）／~~他robomimicタスク(Can/Square)~~ ✅／~~MeanFlow追加(3タスク)~~ ✅／~~MeanFlow NFE=1チューニング~~ ✅。
+1. **【スライド化・最有力】** PLAN Part0-5に図を貼る：fig1〜6＋PushT Pareto＋**fig_matrix（全5bench）**＋Lift/PushT比較動画。
+   成果は出揃った：toy（多峰崩壊）／PushT／Lift／Can／Square の**5層**で flow≫diffusion@低NFE＋難易度による順位入替を実証。
+2. **【多シードCI】** robomimic 3タスクは1シード。`run_sim.py --bench X --seeds 0 1 2`（.venv-sim14）で層別ブートCI。~各1.5hr。
+3. **【さらに横展開】**（任意）Transport（二腕＝robot1_*対応が要る）/ ToolHang、mh(multi-human)デモ、Lift/Can の比較動画。
+4. （任意）2D-vs-3D観測軸・サンプル効率（デモ数）軸／uniform-time MeanFlow を多峰sim(PushT)で検証。
 
 ## 6. ファイルマップ
 ```

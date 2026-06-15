@@ -162,15 +162,17 @@ bash scripts/setup_lift14.sh && bash scripts/run_lift14.sh   # robosuite 1.4.1�
   （主指標coverage）＝ **flowが低NFEでdiffusionを圧倒**（NFE1 coverage **0.86 vs 0.08**、diffusionはNFE≥5で追いつく）、
   consistencyが1ステップで高coverage＋最小レイテンシ、NFE≠レイテンシ、高NFEで三者~0.93（MLPは0.30止まり）。
   CSV `results/results_sim_pusht_conv_r30_s3.csv`、図 `figures/fig_sim_pusht_pareto.png`。
-- **Lift**（`tasks/robomimic_lift.py`）：**robosuite 1.4.1 固定**（独立env `.venv-sim14`）でデモ版とobsを一致させ、
-  **BC成功＝LTの主張を2つ目の標準ベンチでも再現**。**flowが低NFEでdiffusionを圧倒**（NFE1 success **0.96 vs 0.04**、
-  diffusionはNFE≥5で0.92）、consistencyが1ステップで1.0＋最小レイテンシ、高NFEで三者~0.96-1.0。Liftは単峰デモなので
-  **regressionも1.0**（PushT/toyの多峰崩壊と対照＝タスク依存）。当初の success=0 は版不整合（観測関数＋32次元state配置が
-  1.5.2で変化→共変量シフト）が原因で、env_argsからの忠実再構成で解決済み（`max|diff|=0`、GT再生10/10）。
-  CSV `results/results_sim_lift.csv`、図 `figures/fig_sim_lift_pareto.png`。詳細は [SIMULATORS.md](SIMULATORS.md)。
+- **Robomimic Lift / Can / Square**（`tasks/robomimic.py`＝obsキー/次元/envを hdf5 から推定する一般アダプタ）：
+  **robosuite 1.4.1 固定**（独立env `.venv-sim14`）でデモ版とobsを一致させ **BC成功**（忠実性 `max|diff|=0`、GT再生10/10）。
+  **低NFEで flow≫diffusion は3タスク頑健**（diffusion NFE1 はすべて0.00、flow は Lift 0.96/Can 1.00/Square 0.68）。
+  **難易度で順位入替**：易しい Lift/Can は十分NFEで~1.0、**最難 Square は diffusion がNFE50でも0.20**・生成系では flow 最良(0.88)・
+  **単峰BCの regression が0.84で最強**（＝「生成方策が常勝ではない」PLAN留保を実証）。few-stepもタスク依存
+  （consistency Lift 1.0→Square 0.20、MeanFlow Lift NFE1 0.96→Square 0.32）。当初の Lift success=0 は版不整合が原因で、
+  env_args からの忠実再構成で解決済み。CSV `results/results_sim_{lift,can,square}.csv`。詳細は [SIMULATORS.md](SIMULATORS.md)。
 - バックボーンは `--backbone {mlp,conv}` で切替（`nets.CondConv1D`＝Diffusion Policy風FiLM 1D-Conv）。詳細は [SIMULATORS.md](SIMULATORS.md)。
-- **スライド資産**：`python scripts/make_matrix.py` → `figures/fig_matrix.png`（toy/PushT/Lift×methods×NFE のヒートマップ）。
-  Lift比較動画 `figures/lift_videos/`（`render_one_method_lift.py`×4並列→`compose_comparison.py`）は **NFE=1で diffusion 0/6 vs flow/consistency/regression 6/6** を可視化。
+- **スライド資産**：`python scripts/make_matrix.py` → `figures/fig_matrix.png`（**全5ベンチ** toy/PushT/Lift/Can/Square ×methods×NFE のヒートマップ）。
+  比較動画 `figures/{lift,can,square}_videos/`（`scripts/evaluate.sh <bench>` が SR grid と動画を一括生成）は **NFE=1で diffusion 0/6 vs flow/regression 6/6** を可視化。
+  **評価は必ず SR＋動画の両方を出す**のがこのリポジトリの規約（[CLAUDE.md](CLAUDE.md)）。
 
 ## コードマップ
 

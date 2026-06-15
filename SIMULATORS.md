@@ -8,7 +8,9 @@
 | ベンチ | sim | obs/act | 状態 | アダプタ |
 |---|---|---|---|---|
 | **PushT** | `gym_pusht`(pymunk) | state(5×2)→target(2×16) | ✅ 学習→実機rollout 動作確認 | `tasks/pusht.py` |
-| **Robomimic Lift** | `robosuite 1.4.1`(MuJoCo) | lowdim(19×2)→OSC_POSE(7×16) | ✅ **BC成功**（版固定`.venv-sim14`でobs一致→reg/flow/consistency=1.0） | `tasks/robomimic_lift.py` |
+| **Robomimic Lift** | `robosuite 1.4.1`(MuJoCo) | lowdim(19×2)→OSC_POSE(7×16) | ✅ **BC成功**（版固定`.venv-sim14`でobs一致、易・単峰） | `tasks/robomimic.py` |
+| **Robomimic Can** | `robosuite 1.4.1`(MuJoCo) | lowdim(23×2)→OSC_POSE(7×16) | ✅ **BC成功**（中難度、flow 1.0@NFE1） | `tasks/robomimic.py` |
+| **Robomimic Square** | `robosuite 1.4.1`(MuJoCo) | lowdim(23×2)→OSC_POSE(7×16) | ✅ **BC動作**（最難・NutAssembly、flow 0.88/reg 0.84） | `tasks/robomimic.py` |
 
 ## pixi なら（推奨・宣言的）
 ```bash
@@ -123,12 +125,49 @@ bash scripts/run_lift14.sh --steps 3000 --rollouts 15 --heads regression   # 軽
 | flow (Euler) | **0.96** | 1.00 | – | 1.00 | 1.00 | 0.96 |
 | diffusion (DDIM) | **0.04** | 0.00 | – | 0.92 | 0.96 | 0.96 |
 | consistency (1-step蒸留) | **1.00** | 1.00 | 1.00 | – | – | – |
+| MeanFlow (from-scratch) | **0.96** | 1.00 | 1.00 | – | – | – |
 | regression (MSE) | **1.00** | – | – | – | – | – |
 
 → **2つ目の標準ベンチでも LT の主張を再現**：(a) **flow が低NFEで diffusion を圧倒**（NFE=1 で 0.96 vs **0.04**、
 diffusion は NFE≥5 で 0.92 に追いつく）、(b) **consistency が1ステップで 1.0＋最小レイテンシ**、(c) 高NFEで三者 ~0.96-1.0 に収束。
 Liftは単峰・proficient-human デモなので **regression も 1.0**（多峰崩壊が起きるPushT/toyとは対照的＝タスク依存）。
+**MeanFlow は単峰Liftでは NFE=1 で 0.96** と強い（toy/PushTの多峰では NFE=1 弱→ §④の知見）。
 - 計算コスト：本番グリッド ≈ 36分／シード（学習4ヘッド≈8分＋逐次rollout）。CI化は多シードが必要（任意の次の一手）。
+
+## ③ 他の Robomimic タスク（Can / Square）— 一般アダプタで横展開
+`tasks/robomimic.py` は **obsキー・次元・env名を hdf5 `env_args` から推定**するので、デモを置いて
+`run_sim.py --bench {can,square}` を回すだけ（Lift と同一コード）。忠実性は3タスクとも検証済み
+（obs `max|diff|=0.0`、GT再生 lift/square 10/10・can 9/10）。MeanFlow は別途 `--heads meanflow` →
+`merge_meanflow.py --bench X` でマージ。CSV `results/results_sim_{can,square}.csv`、図 `figures/fig_matrix.png`（全5ベンチ）。
+
+**Can（PickPlaceCan・中難度, success）**
+| 手法＼NFE | 1 | 2 | 4 | 5 | 10 | 50 |
+|---|---|---|---|---|---|---|
+| flow (Euler) | **1.00** | 1.00 | – | 1.00 | 0.96 | 0.96 |
+| diffusion (DDIM) | **0.00** | 0.00 | – | 0.84 | 0.84 | 0.96 |
+| consistency | 0.84 | 0.80 | 0.84 | – | – | – |
+| MeanFlow | 0.68 | 0.96 | 0.96 | – | – | – |
+| regression | **1.00** | – | – | – | – | – |
+
+**Square（NutAssemblySquare・最難, success）**
+| 手法＼NFE | 1 | 2 | 4 | 5 | 10 | 50 |
+|---|---|---|---|---|---|---|
+| flow (Euler) | **0.68** | 0.76 | – | 0.56 | **0.88** | 0.72 |
+| diffusion (DDIM) | **0.00** | 0.00 | – | 0.08 | 0.08 | 0.20 |
+| consistency | 0.20 | 0.12 | 0.16 | – | – | – |
+| MeanFlow | 0.32 | 0.76 | 0.72 | – | – | – |
+| regression | **0.84** | – | – | – | – | – |
+
+**評価ルール（恒久）**：sim を評価したら**必ず SR＋動画の両方**を出す（`scripts/evaluate.sh <bench>` が grid→`render_comparison.sh` を連続実行）。
+比較動画（NFE=1, `figures/{can,square}_videos/`）は **Can/Square とも diffusion 0/6 vs flow/regression 6/6**、Square は consistency 0/6（難タスクで蒸留無力）を可視化。
+
+→ **タスク難易度で像が変わる（＝順位入替を実証）**：
+- **低NFEの flow≫diffusion は全タスクで頑健**（Can/Square とも diffusion NFE=1 は 0.00、flow は 1.00/0.68）。
+- **Lift→Can→Square で難化**：易しい Lift/Can は十分NFEで全手法 ~1.0。**難しい Square では diffusion が NFE=50 でも 0.20 と振るわず**、
+  生成系では flow が最良（0.88）。**単峰BCの regression が Square で 0.84 と最強**＝「生成方策が常に勝つわけではない」（PLAN の留保）。
+- **few-step（consistency / MeanFlow）はタスク依存**：易しい Lift では NFE=1 から強い（1.0 / 0.96）が、
+  難しい Square では consistency 0.20・MeanFlow NFE=1 0.32（NFE=2 で 0.76 に回復）。蒸留は難タスクで効きにくい。
+- 計算コスト：base grid ≈ 25分/タスク ＋ MeanFlow ≈ 7分/タスク。すべて1シード（CI化は多シードが次の一手）。
 
 ---
 
