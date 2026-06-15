@@ -9,24 +9,29 @@ BC observation (19-D, the robomimic low_dim convention):
     object(10) + robot0_eef_pos(3) + robot0_eef_quat(4) + robot0_gripper_qpos(2)
 At rollout we rebuild the same 19-D vector from robosuite's obs dict.
 
-CAVEAT (diagnosed, documented in SIMULATORS.md): the demos were collected on an
-older robosuite; here the installed robosuite is 1.5.x.  The *dynamics* are
-faithful (replaying recorded actions from recorded states solves the task 10/10),
-but the *observation function* AND the flattened *state-vector layout* changed
-between versions.  Consequences for behaviour cloning:
-  * train on the stored demo obs (`relabel_obs=False`): the obs->action map is
-    cleanly learnable (train normalized-MSE ~0.07), but at rollout the 1.5.x env
-    emits a *different* obs than training -> covariate shift -> ~0 success.
+VERSION FAITHFULNESS (diagnosed, then fixed): the demos (`*_v141.hdf5`) were
+collected on robosuite 1.4.1.  On robosuite 1.5.x the *dynamics* stay faithful
+(GT-action replay solves 10/10), but the *observation function* AND the flattened
+*state-vector layout* changed, so:
+  * train on the stored demo obs: the obs->action map is cleanly learnable
+    (train normalized-MSE ~0.07), but at rollout the 1.5.x env emits a *different*
+    obs than training -> covariate shift -> ~0 success.
   * `relabel_obs=True` (recompute obs by set_state+read on 1.5.x): set_state uses
-    the new layout, so the cube lands at a slightly different pose than the demo
-    recorded -> obs inconsistent with the paired action -> not even learnable.
-So FAITHFUL Lift BC needs robosuite pinned to the dataset's version (~1.4.1) so
-that train-obs, eval-obs and the state layout all agree.  The harness/adapter are
-version-agnostic; only the rollout env needs pinning (plus the 1.4.x controller
-API: load_controller_config(default_controller="OSC_POSE")).
+    the new layout, so the cube lands at a different pose than the demo recorded
+    -> obs inconsistent with the paired action -> not even learnable (MSE 0.85).
+
+FIX: pin robosuite to the dataset's version (1.4.1, separate `.venv-sim14`,
+py3.10) and reconstruct the rollout env *directly from the hdf5 `env_args`* (it
+carries the full OSC_POSE controller config).  Then train-obs == eval-obs: with
+1.4.1, recomputing the 19-D obs from the stored states reproduces the recorded
+demo obs to max|diff| = 0.0 (vs ~0.007 on 1.5.x), and GT replay still solves
+10/10.  `_get_env` branches on the installed robosuite version: <1.5 takes the
+faithful env_args path; 1.5.x keeps the (off-distribution) composite-controller
+path so the adapter still imports/runs there.
 """
 from __future__ import annotations
 
+import json
 import os
 
 import numpy as np
@@ -60,6 +65,10 @@ class RobomimicLiftTask:
         self._demos = []  # list of (obs[T,19], act[T,7], states[T,?])
         with h5py.File(hdf5_path, "r") as f:
             data = f["data"]
+            # The exact env the demos were collected in (robosuite 1.4.1): name +
+            # full OSC_POSE controller config.  Used to faithfully rebuild the
+            # rollout env on 1.4.x so train-obs == eval-obs (see module docstring).
+            self._env_args = json.loads(data.attrs["env_args"]) if "env_args" in data.attrs else None
             for name in data.keys():
                 g = data[name]
                 obs = np.concatenate([np.asarray(g["obs"][k], np.float32) for k in DATA_KEYS], axis=1)
@@ -87,7 +96,7 @@ class RobomimicLiftTask:
         for i, s in enumerate(states):
             env.sim.set_state_from_flattened(s)
             env.sim.forward()
-            out[i] = self._obs_vec(env._get_observations())
+            out[i] = self._obs_vec(env._get_observations(force_update=True))
         return out
 
     def make_dataset(self, n_demos: int, seed: int):
@@ -117,14 +126,27 @@ class RobomimicLiftTask:
     def _get_env(self):
         if self._env is None:
             import robosuite
-            from robosuite.controllers import load_composite_controller_config
-            cfg = load_composite_controller_config(controller="BASIC", robot="Panda")
-            self._env = robosuite.make(
-                "Lift", robots="Panda", controller_configs=cfg,
-                has_renderer=False, has_offscreen_renderer=False,
-                use_camera_obs=False, use_object_obs=True,
-                reward_shaping=False, control_freq=20, horizon=self.max_steps,
-            )
+            ver = tuple(int(x) for x in robosuite.__version__.split(".")[:2])
+            if ver < (1, 5) and self._env_args is not None:
+                # FAITHFUL path (robosuite 1.4.x): rebuild the *exact* env the demos
+                # were collected in, straight from the hdf5 env_args (full OSC_POSE
+                # controller config).  This makes train-obs == eval-obs.
+                kw = dict(self._env_args["env_kwargs"])
+                kw.update(has_renderer=False, has_offscreen_renderer=False,
+                          use_camera_obs=False, horizon=self.max_steps)
+                self._env = robosuite.make(self._env_args["env_name"], **kw)
+            else:
+                # robosuite 1.5.x fallback: composite-controller API.  The obs fn
+                # differs from the 1.4.1 dataset, so BC is off-distribution here
+                # (see module docstring); kept so the adapter still runs on 1.5.x.
+                from robosuite.controllers import load_composite_controller_config
+                cfg = load_composite_controller_config(controller="BASIC", robot="Panda")
+                self._env = robosuite.make(
+                    "Lift", robots="Panda", controller_configs=cfg,
+                    has_renderer=False, has_offscreen_renderer=False,
+                    use_camera_obs=False, use_object_obs=True,
+                    reward_shaping=False, control_freq=20, horizon=self.max_steps,
+                )
         return self._env
 
     def _obs_vec(self, obs_dict) -> np.ndarray:

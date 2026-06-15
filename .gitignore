@@ -1,4 +1,5 @@
 .venv/
+.venv-sim14/
 .pixi/
 .claude/
 # keep pixi.lock committed for reproducibility (do NOT ignore it)
