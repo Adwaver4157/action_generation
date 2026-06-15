@@ -1,0 +1,25 @@
+[project]
+name = "genpolicy"
+version = "0.1.0"
+description = "Controlled comparison of diffusion vs flow-matching vs few-step generative action policies (LT demo)"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "pandas",
+    "tqdm",
+    "pyyaml",
+]
+
+[project.optional-dependencies]
+# torch is installed separately with the CUDA (cu128/Blackwell) index; see README.
+torch = ["torch"]
+rliable = ["rliable"]  # optional cross-check of our own statistics
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

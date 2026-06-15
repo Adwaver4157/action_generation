@@ -1,0 +1,108 @@
+#!/usr/bin/env python
+"""Run the controlled comparison on a STANDARD simulator (PushT / Robomimic Lift).
+
+Same heads / eval / stats / viz as the toy harness -- only the Task changes.
+
+    python scripts/run_sim.py --bench pusht --steps 6000 --rollouts 20
+    python scripts/run_sim.py --bench lift  --steps 3000 --rollouts 20
+
+Outputs: results/results_sim_<bench>.csv and figures/fig_sim_<bench>_pareto.png
+Note: real-env rollouts are sequential and dominate eval time -- keep --rollouts modest.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+import pandas as pd
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")  # headless pygame (PushT)
+os.environ.setdefault("MUJOCO_GL", "egl")          # headless MuJoCo (robosuite)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+
+from genpolicy import eval as ev
+from genpolicy import viz
+from genpolicy.heads import build_head
+from genpolicy.train import TrainConfig, train_head
+from genpolicy.utils import set_seed
+
+
+def make_task(bench: str):
+    if bench == "pusht":
+        from genpolicy.tasks.pusht import make_pusht_task
+        return make_pusht_task()
+    if bench == "lift":
+        from genpolicy.tasks.robomimic_lift import make_lift_task
+        return make_lift_task()
+    raise ValueError(f"unknown bench {bench!r} (use pusht|lift)")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bench", required=True, choices=["pusht", "lift"])
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--rollouts", type=int, default=20)
+    ap.add_argument("--seeds", type=int, nargs="+", default=[0])
+    ap.add_argument("--heads", nargs="+",
+                    default=["regression", "diffusion", "flow", "consistency"])
+    ap.add_argument("--backbone", default="conv", choices=["mlp", "conv"],
+                    help="conv = temporal 1D-conv (Diffusion-Policy style); recommended for sims")
+    ap.add_argument("--device", default="cuda")
+    ap.add_argument("--outdir", default=".")
+    args = ap.parse_args()
+
+    resdir = os.path.join(args.outdir, "results")
+    figdir = os.path.join(args.outdir, "figures")
+    os.makedirs(resdir, exist_ok=True)
+    os.makedirs(figdir, exist_ok=True)
+
+    t0 = time.time()
+    task = make_task(args.bench)
+    head_kw = dict(hidden=256, n_blocks=4, backbone=args.backbone, action_dim=task.action_dim)
+    print(f"[{args.bench}] dim_obs={task.dim_obs} dim_act={task.dim_act} "
+          f"backbone={args.backbone} action_dim={task.action_dim}")
+    records = []
+    for seed in args.seeds:
+        set_seed(seed)
+        O, A = task.make_dataset(0, seed=seed)
+        print(f"  seed={seed} dataset obs{O.shape} act{A.shape} ({time.time()-t0:.0f}s)")
+        cfg = TrainConfig(steps=args.steps, device=args.device)
+        cfg._seed = seed
+        pols = {}
+        for fam in [h for h in args.heads if h != "consistency"]:
+            set_seed(seed)
+            pols[fam] = train_head(build_head(fam, task.dim_act, task.dim_obs, **head_kw), O, A, cfg)
+        if "consistency" in args.heads and "flow" in pols:
+            set_seed(seed)
+            ch = build_head("consistency", task.dim_act, task.dim_obs, **head_kw)
+            ch.set_teacher(pols["flow"].head)
+            pols["consistency"] = train_head(ch, O, A, cfg)
+        print(f"  seed={seed} trained {list(pols)} ({time.time()-t0:.0f}s)")
+        for fam, pol in pols.items():
+            records += ev.sweep_policy(pol, task, seed=seed, n_rollouts=args.rollouts,
+                                       latency_reps=20)
+            print(f"    swept {fam} ({time.time()-t0:.0f}s)")
+
+    df = pd.DataFrame(records)
+    csv = os.path.join(resdir, f"results_sim_{args.bench}.csv")
+    df.to_csv(csv, index=False)
+    print(f"\nsaved {csv} ({len(df)} rows)")
+    # quick text summary
+    has_cov = "coverage" in df.columns and df["coverage"].notna().any()
+    rank_col = "coverage" if has_cov else "success"
+    for m in sorted(df.method.unique()):
+        sub = df[df.method == m]
+        best = sub.loc[sub[rank_col].idxmax()]
+        cov = f" coverage={best['coverage']:.3f}" if has_cov else ""
+        print(f"  {m:16s} best success={best['success']:.3f}{cov} @nfe={int(best['nfe_req'])}")
+
+    fig = viz.fig_pareto(df, [task.name], os.path.join(figdir, f"fig_sim_{args.bench}_pareto.png"),
+                         f" ({args.bench}, real sim)")
+    print(f"saved {fig}\nTOTAL {time.time()-t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

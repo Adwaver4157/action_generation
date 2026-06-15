@@ -1,0 +1,74 @@
+# pixi manifest for genpolicy (LT: diffusion vs flow-matching policies).
+#
+#   pixi install                 # build the default env (toy harness + torch cu128)
+#   pixi run test                # 18 unit tests
+#   pixi run toy-light           # reproduce the LT figures (toy benchmarks)
+#   pixi run -e sim setup-robosuite && pixi run -e sim pusht   # standard simulators
+#
+# The default env is fully declarative & reproducible. The `sim` feature adds the
+# standard-simulator stack; robosuite is installed --no-deps to skip its teleop
+# deps (pynput/evdev) that need kernel headers -- see SIMULATORS.md.
+
+[workspace]
+name = "genpolicy"
+version = "0.1.0"
+description = "Controlled comparison of diffusion / flow-matching / few-step generative action policies"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[system-requirements]
+cuda = "12"
+
+[dependencies]                       # conda-forge
+python = "3.12.*"
+numpy = "*"
+scipy = "*"
+matplotlib-base = "*"
+pandas = "*"
+tqdm = "*"
+pyyaml = "*"
+pytest = "*"
+h5py = "*"
+pip = "*"
+
+[pypi-dependencies]
+# Blackwell (RTX 50xx, sm_120) needs torch>=2.7 with the cu128 wheel index.
+torch = { version = ">=2.7", index = "https://download.pytorch.org/whl/cu128" }
+rliable = "*"
+imageio = "*"
+pillow = "*"
+
+[tasks]
+test = "python -m pytest tests/ -q"
+toy-smoke = "python scripts/run_experiment.py --preset smoke"
+toy-light = "python scripts/run_experiment.py --preset light"
+gpu-check = "python -c \"import torch;print('cuda',torch.cuda.is_available(),torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')\""
+
+# ----------------------------------------------------------------------------- #
+# Optional standard-simulator feature (PushT + robosuite/MuJoCo Lift)
+# ----------------------------------------------------------------------------- #
+[feature.sim.dependencies]
+cmake = "*"        # lets egl-probe build if you ever want image-obs robomimic
+mesalib = "*"      # headless GL for MuJoCo (MUJOCO_GL=egl)
+numba = "*"
+
+[feature.sim.pypi-dependencies]
+gymnasium = "*"
+gym-pusht = "*"
+pymunk = "<7"      # gym-pusht needs pymunk 6.x (add_collision_handler removed in 7)
+zarr = "<3"        # read the Diffusion-Policy PushT zarr with the classic API
+mujoco = "*"
+"opencv-python-headless" = "*"
+termcolor = "*"
+
+[feature.sim.tasks]
+# robosuite pulls pynput->evdev (kernel-header build) which is teleop-only; skip it:
+setup-robosuite = "pip install --no-deps robosuite"
+get-pusht-data = "mkdir -p data && curl -L -o data/pusht.zip https://diffusion-policy.cs.columbia.edu/data/training/pusht.zip && python -c \"import zipfile; zipfile.ZipFile('data/pusht.zip').extractall('data/')\""
+get-lift-data = "mkdir -p data && curl -L -o data/lift_ph_low_dim.hdf5 http://downloads.cs.stanford.edu/downloads/rt_benchmark/lift/ph/low_dim_v141.hdf5"
+pusht = { cmd = "python scripts/run_sim.py --bench pusht --backbone conv --steps 12000 --rollouts 30", env = { SDL_VIDEODRIVER = "dummy" } }
+lift = { cmd = "python scripts/run_sim.py --bench lift --backbone conv --steps 8000 --rollouts 25", env = { MUJOCO_GL = "egl" } }
+
+[environments]
+default = { features = [] }
+sim = { features = ["sim"] }

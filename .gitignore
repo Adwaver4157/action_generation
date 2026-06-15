@@ -1,0 +1,14 @@
+.venv/
+.pixi/
+.claude/
+# keep pixi.lock committed for reproducibility (do NOT ignore it)
+# datasets + rendered frames (re-fetch via: pixi run -e sim get-*-data)
+data/
+__pycache__/
+*.pyc
+figures/_test/
+results/*.csv
+results/*.json
+*.egg-info/
+.pytest_cache/
+.uv/
