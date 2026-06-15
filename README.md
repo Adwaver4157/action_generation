@@ -53,7 +53,8 @@ pixi run toy-light                                 # LTの図を再現（toyベ�
 pixi run -e sim setup-robosuite                    # robosuite を --no-deps で導入（teleop依存を回避）
 pixi run -e sim get-pusht-data                     # PushT デモ(31MB)取得
 pixi run -e sim pusht                              # PushT 実機グリッド
-pixi run -e sim get-lift-data && pixi run -e sim lift
+pixi run -e sim get-lift-data                      # Lift デモ(21MB)取得
+bash scripts/setup_lift14.sh && bash scripts/run_lift14.sh   # Lift は robosuite 1.4.1 固定env で
 ```
 default env は完全に宣言的。`sim` feature が標準シミュ一式を足す（詳細・落とし穴は [SIMULATORS.md](SIMULATORS.md)）。
 
@@ -155,18 +156,21 @@ open-loop dist ほど NFE が鋭く効かない。→ PLAN Part 3 の「閉ル�
 
 ```bash
 .venv/bin/python scripts/run_sim.py --bench pusht --backbone conv --steps 12000 --rollouts 30  # gym_pusht（MuJoCo不要）
-.venv/bin/python scripts/run_sim.py --bench lift  --backbone conv --steps 8000  --rollouts 25  # robosuite/MuJoCo
+bash scripts/setup_lift14.sh && bash scripts/run_lift14.sh   # robosuite 1.4.1（版固定env, MuJoCo）
 ```
 - **PushT**（`tasks/pusht.py`）：時系列convバックボーン・**3シード**で **LTの主張を実ベンチ＋CI付きで再現**
   （主指標coverage）＝ **flowが低NFEでdiffusionを圧倒**（NFE1 coverage **0.86 vs 0.08**、diffusionはNFE≥5で追いつく）、
   consistencyが1ステップで高coverage＋最小レイテンシ、NFE≠レイテンシ、高NFEで三者~0.93（MLPは0.30止まり）。
   CSV `results/results_sim_pusht_conv_r30_s3.csv`、図 `figures/fig_sim_pusht_pareto.png`。
-- **Lift**（`tasks/robomimic_lift.py`）：robosuite 1.5.2+MuJoCo でパイプライン完動（学習→実機NFEスイープ→図）。
-  ただし**本番グリッドは全ヘッド success=0**。原因は診断済み＝**robosuite版不整合**（観測関数＋32次元state配置が
-  データセット版と1.5.2で変わる）。dynamicsは忠実（GT再生10/10）かつ obs→action は学習可能（train-MSE≈0.07）だが、
-  eval envが別obsを返すため共変量シフトで0。**忠実なLift BCには robosuite==1.4.1 への版固定が必要**（詳細・次手は
-  [SIMULATORS.md](SIMULATORS.md) / [HANDOFF.md](HANDOFF.md)）。
+- **Lift**（`tasks/robomimic_lift.py`）：**robosuite 1.4.1 固定**（独立env `.venv-sim14`）でデモ版とobsを一致させ、
+  **BC成功＝LTの主張を2つ目の標準ベンチでも再現**。**flowが低NFEでdiffusionを圧倒**（NFE1 success **0.96 vs 0.04**、
+  diffusionはNFE≥5で0.92）、consistencyが1ステップで1.0＋最小レイテンシ、高NFEで三者~0.96-1.0。Liftは単峰デモなので
+  **regressionも1.0**（PushT/toyの多峰崩壊と対照＝タスク依存）。当初の success=0 は版不整合（観測関数＋32次元state配置が
+  1.5.2で変化→共変量シフト）が原因で、env_argsからの忠実再構成で解決済み（`max|diff|=0`、GT再生10/10）。
+  CSV `results/results_sim_lift.csv`、図 `figures/fig_sim_lift_pareto.png`。詳細は [SIMULATORS.md](SIMULATORS.md)。
 - バックボーンは `--backbone {mlp,conv}` で切替（`nets.CondConv1D`＝Diffusion Policy風FiLM 1D-Conv）。詳細は [SIMULATORS.md](SIMULATORS.md)。
+- **スライド資産**：`python scripts/make_matrix.py` → `figures/fig_matrix.png`（toy/PushT/Lift×methods×NFE のヒートマップ）。
+  Lift比較動画 `figures/lift_videos/`（`render_one_method_lift.py`×4並列→`compose_comparison.py`）は **NFE=1で diffusion 0/6 vs flow/consistency/regression 6/6** を可視化。
 
 ## コードマップ
 
@@ -182,6 +186,7 @@ src/genpolicy/
   viz.py             勝負スライド4枚＋補助図
 scripts/run_experiment.py   toy グリッド：学習→評価→統計→作図 を一気通貫
 scripts/run_sim.py          標準シミュ（pusht/lift）の学習→実機NFEスイープ→Pareto
+scripts/setup_lift14.sh     robosuite 1.4.1 固定env（.venv-sim14）構築 / run_lift14.sh で Lift 実行
 SIMULATORS.md               標準シミュ導入・検証手順・落とし穴
 ```
 

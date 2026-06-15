@@ -8,7 +8,7 @@
 | ベンチ | sim | obs/act | 状態 | アダプタ |
 |---|---|---|---|---|
 | **PushT** | `gym_pusht`(pymunk) | state(5×2)→target(2×16) | ✅ 学習→実機rollout 動作確認 | `tasks/pusht.py` |
-| **Robomimic Lift** | `robosuite`(MuJoCo) | lowdim(19×2)→OSC_POSE(7×16) | ✅ pipeline動作（envは忠実・BC把持は要追加学習） | `tasks/robomimic_lift.py` |
+| **Robomimic Lift** | `robosuite 1.4.1`(MuJoCo) | lowdim(19×2)→OSC_POSE(7×16) | ✅ **BC成功**（版固定`.venv-sim14`でobs一致→reg/flow/consistency=1.0） | `tasks/robomimic_lift.py` |
 
 ## pixi なら（推奨・宣言的）
 ```bash
@@ -16,9 +16,11 @@ pixi run -e sim setup-robosuite     # robosuite を --no-deps で導入（下記
 pixi run -e sim get-pusht-data      # PushT デモ取得（31MB）
 pixi run -e sim pusht               # PushT 実機グリッド
 pixi run -e sim get-lift-data       # Lift デモ取得（21MB）
-pixi run -e sim lift                # robosuite Lift 実機グリッド
+# Lift は版固定が要るので pixi(1.5.x) ではなく専用envで（§②）：
+bash scripts/setup_lift14.sh && bash scripts/run_lift14.sh
 ```
 `sim` feature は gym-pusht / pymunk(<7) / zarr(<2) / mujoco / cmake / mesalib を宣言的に入れる。
+Lift だけは robosuite 1.4.1（=データセット版）固定が必要で、pixiのpython3.12と非互換のため独立venv `.venv-sim14`（§②）。
 robosuite だけは teleop依存(pynput/evdev)のビルドを避けるため `setup-robosuite` タスク（`pip install --no-deps`）で導入。
 以下は手動（uv 等）での同等手順。
 
@@ -80,45 +82,53 @@ python -c "import zipfile; zipfile.ZipFile('data/pusht.zip').extractall('data/')
 - MLPバックボーン（`--backbone mlp`）だと coverage≈0.30 止まり → **時系列convで 0.93 まで改善**。
   さらに伸ばすなら DiffusionPolicy の Conditional UNet1D / Transformer に差し替え（`nets.CondConv1D` を参考に）。
 
-## ② Robomimic Lift（robosuite/MuJoCo。低次元obsなら描画不要）
+## ② Robomimic Lift（robosuite **1.4.1** 固定。低次元obsなら描画不要）
+
+デモ（`*_v141.hdf5`）は **robosuite 1.4.1** で収集されている。主env（pixi）の robosuite 1.5.x
+では観測関数と32次元state配置が変わり、train-obsとeval-obsがズレて **BCが0成功**になる（下記の診断）。
+そこで **データセット版に固定した別env `.venv-sim14`（py3.10）** を立て、rollout env を
+**hdf5 の `env_args`（完全なOSC_POSE設定）からそのまま再構成**することで obs を一致させた。
 
 ```bash
-# 1) robomimic 本体は egl-probe(=GLヘッダ+cmakeが要るビルド)を引くので入れない。
-#    実機 rollout に必要な robosuite だけを --no-deps で入れ、teleop依存(pynput/evdev)を回避：
-uv pip install --python .venv/bin/python --no-deps robosuite
-uv pip install --python .venv/bin/python mujoco numba opencv-python-headless termcolor pillow h5py
+# 1) 版固定env（uv, py3.10）を構築：robosuite==1.4.1 + mujoco 2.3.7 + numpy<2 + torch cu128
+#    （pixiのdefault featureが python=3.12 を固定しており 1.4.1 と非互換のため独立venv）
+bash scripts/setup_lift14.sh
 
-# 2) デモ（21MB、Lift proficient-human low_dim）
-curl -L -o data/lift_ph_low_dim.hdf5 \
-  http://downloads.cs.stanford.edu/downloads/rt_benchmark/lift/ph/low_dim_v141.hdf5
+# 2) デモ（21MB、Lift proficient-human low_dim, v141）
+pixi run -e sim get-lift-data       # = curl .../lift/ph/low_dim_v141.hdf5
 
-# 3) 実行（headless は MUJOCO_GL=egl。run_sim.py が自動設定）
-.venv/bin/python scripts/run_sim.py --bench lift --steps 3000 --rollouts 20
+# 3) 実行（本番グリッド）。MUJOCO_GL=egl は run_lift14.sh が設定。
+bash scripts/run_lift14.sh                                   # 4ヘッド・8000step・25rollout
+bash scripts/run_lift14.sh --steps 3000 --rollouts 15 --heads regression   # 軽量確認
 ```
-- デモは `robomimic` パッケージ無しで **h5py 直読み**（obs/action は版非依存の配列）。
+- デモは `robomimic` パッケージ無しで **h5py 直読み**（obs/action/states/`env_args` を直接取得）。
 - BC obs(19) = object(10)+eef_pos(3)+eef_quat(4)+gripper_qpos(2)、act(7)=OSC_POSE delta+gripper。
-- rollout は robosuite 1.5.2 の `object-state/robot0_eef_*` から同じ19次元を再構成して実機実行、
-  成功は `env._check_success()`。
-- **検証済み**：robosuite 1.5.2 + mujoco 3.9.0 で Lift を headless 実行、学習→閉ループrollout が通る。
+- `_get_env` は **robosuite版で分岐**：<1.5 は env_args から忠実再構成（この経路）、1.5.x は composite-controller
+  へフォールバック（obsがズレるためBCはoff-distribution）。
 
-### 版整合：徹底診断の結論（dynamicsは忠実だが、忠実BCには版固定が必要）
-段階的に切り分けた結果：
-1. **dynamics は忠実**：`states[t]` に `set_state_from_flattened` で戻し記録 `actions` を再生 → **10/10成功**。
-2. **obs→action は学習可能**：元の demo obs で回帰学習 → **train normalized-MSE ≈ 0.07**（obsは行動を強く説明、容易に過学習）。
-3. **しかし rollout 成功率は 0**。原因は **観測関数と状態ベクトル配置が版間で変化**：
-   - 同一 state index で cube 位置が `0.019` vs `0.026` とズレ ⇒ 32次元 state の qpos 配置が版で異なる。
-   - 元obsで学習 → 1.5.2 env は**別のobsを返す** ⇒ 共変量シフト ⇒ 0成功。
-   - `relabel_obs=True`（set_stateでobs再計算）→ 配置差でcubeが別位置に置かれobsがactionと不整合 ⇒ **学習すらできない**（train-MSE 0.85）。
+### 版整合：診断 → 修正（obsが完全一致しBCが解けた）
+段階的に切り分け、最後に版固定で解決：
+1. **dynamics は忠実**（版非依存）：`states[t]` を `set_state_from_flattened` で戻し記録 `actions` を再生 → **10/10成功**。
+2. **obs→action は学習可能**：元の demo obs で回帰 → train normalized-MSE ≈ 0.07。
+3. **1.5.x では rollout 成功率0**：観測関数＋32次元state配置が版で変化（同一indexで cube 位置 `0.019` vs `0.026`）
+   → 学習時と**別のobs**を返す共変量シフト。`relabel_obs=True` も配置差で逆効果（train-MSE 0.85）。
+4. **robosuite 1.4.1 に固定して解決**：env_argsから再構成した env で states→obs を再計算すると、
+   保存obsと **max|diff| = 0.000000（全19次元完全一致）**／GT再生 10/10。train-obs == eval-obs となり共変量シフトが消える。
 
-⇒ **忠実な Lift BC には robosuite をデータセット版（~1.4.1）に固定**し、train-obs/eval-obs/state配置を一致させる必要がある。
-（当初の「版固定は不要」は dynamics 限定では正しいが、**BCには不十分**だった。）固定が要るのは rollout env と
-1.4.x のコントローラAPI（`load_controller_config(default_controller="OSC_POSE")`）だけ。既定は `relabel_obs=False`（元obsで学習）。
+### 検証済み実測（conv・8000step・25 rollout・1シード、robosuite 1.4.1）
+主指標 success（Liftは把持成功の二値）。CSV: `results/results_sim_lift.csv`、図: `figures/fig_sim_lift_pareto.png`。
 
-### 現状の到達点
-- **パイプラインは完動**：`run_sim.py --bench lift` / `pixi run -e sim lift` が学習→実機NFEスイープ→CSV/図まで完走
-  （本番グリッド18分、全ヘッド0成功＝上記の版整合が原因と特定済み）。
-- **次の一手**：robosuite==1.4.1 を別env（py3.10系が無難）に固定し `_get_env` を1.4 APIに分岐 → train/eval の obs を
-  一致させれば BC は解けるはず（obs→action は学習可能と確認済み）。
+| 手法＼NFE（success） | 1 | 2 | 4 | 5 | 10 | 50 |
+|---|---|---|---|---|---|---|
+| flow (Euler) | **0.96** | 1.00 | – | 1.00 | 1.00 | 0.96 |
+| diffusion (DDIM) | **0.04** | 0.00 | – | 0.92 | 0.96 | 0.96 |
+| consistency (1-step蒸留) | **1.00** | 1.00 | 1.00 | – | – | – |
+| regression (MSE) | **1.00** | – | – | – | – | – |
+
+→ **2つ目の標準ベンチでも LT の主張を再現**：(a) **flow が低NFEで diffusion を圧倒**（NFE=1 で 0.96 vs **0.04**、
+diffusion は NFE≥5 で 0.92 に追いつく）、(b) **consistency が1ステップで 1.0＋最小レイテンシ**、(c) 高NFEで三者 ~0.96-1.0 に収束。
+Liftは単峰・proficient-human デモなので **regression も 1.0**（多峰崩壊が起きるPushT/toyとは対照的＝タスク依存）。
+- 計算コスト：本番グリッド ≈ 36分／シード（学習4ヘッド≈8分＋逐次rollout）。CI化は多シードが必要（任意の次の一手）。
 
 ---
 

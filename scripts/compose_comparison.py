@@ -1,13 +1,17 @@
 #!/usr/bin/env python
 """Compose the method-comparison artifacts from per-method rendered frames.
 
-After render_one_method.py has run for each head (see the workflow), this builds:
-  * figures/pusht_videos/compare_seed<k>.gif  -- 4 methods side-by-side, same seed
-  * figures/pusht_videos/compare_grid.png      -- rows=seeds, cols=methods, final frame
-                                                  + success/coverage (at-a-glance, all eps)
+After render_one_method{,_lift}.py has run for each head, this builds:
+  * <out>/compare_seed<k>.gif  -- 4 methods side-by-side, same seed
+  * <out>/compare_grid.png      -- rows=seeds, cols=methods, final frame
+                                   + success/coverage (at-a-glance, all eps)
+
+    python scripts/compose_comparison.py                                   # PushT (defaults)
+    python scripts/compose_comparison.py --render-dir data/render_lift --out figures/lift_videos
 """
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
@@ -17,6 +21,7 @@ from PIL import Image, ImageDraw
 
 RENDER_DIR = "data/render"
 OUT = "figures/pusht_videos"
+GIF_STRIDE = 1   # subsample frames in the side-by-side GIF (keeps file size down)
 METHODS = ["regression", "diffusion", "flow", "consistency"]
 LABEL = {"regression": "regression (MSE)", "diffusion": "diffusion (DDIM)",
          "flow": "flow (Euler)", "consistency": "consistency (1-step)"}
@@ -55,7 +60,7 @@ def make_seed_gif(k, sz=180):
         return None
     L = max(len(c["frames"]) for c in clips.values())
     out_frames = []
-    for t in range(L):
+    for t in range(0, L, GIF_STRIDE):
         panels = []
         for m in METHODS:
             if m not in clips:
@@ -101,6 +106,14 @@ def make_grid(n_eps, sz=120):
 
 
 def main():
+    global RENDER_DIR, OUT, GIF_STRIDE
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--render-dir", default=RENDER_DIR)
+    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--stride", type=int, default=GIF_STRIDE,
+                    help="subsample every Nth frame in the GIF to shrink file size")
+    args = ap.parse_args()
+    RENDER_DIR, OUT, GIF_STRIDE = args.render_dir, args.out, args.stride
     os.makedirs(OUT, exist_ok=True)
     n = n_episodes()
     print(f"composing comparison for {n} episodes x {len(METHODS)} methods")
