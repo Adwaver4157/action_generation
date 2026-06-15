@@ -87,8 +87,18 @@ def main():
             print(f"    swept {fam} ({time.time()-t0:.0f}s)")
 
     df = pd.DataFrame(records)
-    csv = os.path.join(resdir, f"results_sim_{args.bench}.csv")
+    # tag outputs by config so a small smoke (e.g. --rollouts 2 --heads flow) cannot
+    # silently clobber a fuller production run (the overwrite bug a reviewer caught).
+    tag = f"{args.backbone}_r{args.rollouts}_s{len(args.seeds)}"
+    csv = os.path.join(resdir, f"results_sim_{args.bench}_{tag}.csv")
     df.to_csv(csv, index=False)
+    # also refresh the canonical name ONLY if this run is at least as complete as
+    # any existing one (>= rows), so the headline artifact always reflects the best run.
+    canon = os.path.join(resdir, f"results_sim_{args.bench}.csv")
+    if (not os.path.exists(canon)) or len(pd.read_csv(canon)) <= len(df):
+        df.to_csv(canon, index=False)
+    else:
+        print(f"  (kept existing {canon}: it has more rows than this run)")
     print(f"\nsaved {csv} ({len(df)} rows)")
     # quick text summary
     has_cov = "coverage" in df.columns and df["coverage"].notna().any()
@@ -99,9 +109,14 @@ def main():
         cov = f" coverage={best['coverage']:.3f}" if has_cov else ""
         print(f"  {m:16s} best success={best['success']:.3f}{cov} @nfe={int(best['nfe_req'])}")
 
-    fig = viz.fig_pareto(df, [task.name], os.path.join(figdir, f"fig_sim_{args.bench}_pareto.png"),
-                         f" ({args.bench}, real sim)")
-    print(f"saved {fig}\nTOTAL {time.time()-t0:.0f}s")
+    # PushT/Lift: strict is_success is sparse -> plot coverage (the real signal).
+    metric = "coverage" if has_cov else "success"
+    fig = viz.fig_pareto(df, [task.name], os.path.join(figdir, f"fig_sim_{args.bench}_{tag}.png"),
+                         f" ({args.bench}, real sim)", metric=metric)
+    canon_fig = os.path.join(figdir, f"fig_sim_{args.bench}_pareto.png")
+    if (not os.path.exists(canon)) or len(pd.read_csv(canon)) <= len(df):
+        viz.fig_pareto(df, [task.name], canon_fig, f" ({args.bench}, real sim)", metric=metric)
+    print(f"saved {fig} (metric={metric})\nTOTAL {time.time()-t0:.0f}s")
 
 
 if __name__ == "__main__":

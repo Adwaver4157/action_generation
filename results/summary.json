@@ -1,0 +1,26 @@
+{
+  "obstacle_regression_success": 0.0,
+  "obstacle_diffusion-ddim_best_success": 0.9885,
+  "obstacle_flow-euler_best_success": 0.99025,
+  "flow-euler_nfe_to_reach_0.9_dist": null,
+  "diffusion-ddim_nfe_to_reach_0.9_dist": null,
+  "consistency_nfe1_success": 0.8401805555555556,
+  "P(flow>diffusion)@nfe2_dist": [
+    0.685,
+    0.667,
+    0.741
+  ],
+  "P(flow>diffusion)@nfe5_dist": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "winner_per_benchmark@nfe5": {
+    "arc": "flow-euler",
+    "detour": "consistency",
+    "gaussians": "consistency",
+    "narrow": "consistency",
+    "obstacle": "consistency",
+    "slalom": "consistency"
+  }
+}

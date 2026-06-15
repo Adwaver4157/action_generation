@@ -153,9 +153,11 @@ open-loop dist ほど NFE が鋭く効かない。→ PLAN Part 3 の「閉ル�
 - **PushT**（`tasks/pusht.py`）：時系列convバックボーンで **LTの主張を実ベンチで再現** ＝
   flowが低NFEでdiffusionを明確に上回る（NFE1: **0.37 vs 0.00**、NFE5: 0.63 vs 0.40）、consistencyが最小レイテンシ帯、
   NFE≠レイテンシ。最良 coverage **0.94**（MLPは0.30止まり）。
-- **Lift**（`tasks/robomimic_lift.py`）：robosuite 1.5.2+MuJoCo で閉ループ動作確認済。
-  **GT行動再生で env忠実性を検証（10/10）→ 版固定は不要**。観測関数の版差は `relabel_obs` で吸収。
-  BCは把持の安定化に追加チューニングが要る（envの問題ではない）。
+- **Lift**（`tasks/robomimic_lift.py`）：robosuite 1.5.2+MuJoCo でパイプライン完動（学習→実機NFEスイープ→図）。
+  ただし**本番グリッドは全ヘッド success=0**。原因は診断済み＝**robosuite版不整合**（観測関数＋32次元state配置が
+  データセット版と1.5.2で変わる）。dynamicsは忠実（GT再生10/10）かつ obs→action は学習可能（train-MSE≈0.07）だが、
+  eval envが別obsを返すため共変量シフトで0。**忠実なLift BCには robosuite==1.4.1 への版固定が必要**（詳細・次手は
+  [SIMULATORS.md](SIMULATORS.md) / [HANDOFF.md](HANDOFF.md)）。
 - バックボーンは `--backbone {mlp,conv}` で切替（`nets.CondConv1D`＝Diffusion Policy風FiLM 1D-Conv）。詳細は [SIMULATORS.md](SIMULATORS.md)。
 
 ## コードマップ

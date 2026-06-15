@@ -49,11 +49,13 @@ def _seed_matrix(df, method, tasks, value="success", nfe=None, sampler=None):
         sub = sub[sub["nfe_req"] == nfe]
     if sampler is not None:
         sub = sub[sub["sampler"] == sampler]
+    if value not in sub.columns:
+        value = "success"
     seeds = sorted(sub["seed"].unique())
     M = np.full((len(seeds), len(tasks)), np.nan)
     for i, s in enumerate(seeds):
         for j, t in enumerate(tasks):
-            cell = sub[(sub["seed"] == s) & (sub["task"] == t)]["success"]
+            cell = sub[(sub["seed"] == s) & (sub["task"] == t)][value]
             if len(cell):
                 M[i, j] = float(cell.mean())
     return M
@@ -62,8 +64,13 @@ def _seed_matrix(df, method, tasks, value="success", nfe=None, sampler=None):
 # --------------------------------------------------------------------------- #
 # Figure 1 -- Pareto: success vs NFE and success vs latency
 # --------------------------------------------------------------------------- #
-def fig_pareto(df: pd.DataFrame, tasks: List[str], path: str, title_suffix: str = ""):
+def fig_pareto(df: pd.DataFrame, tasks: List[str], path: str, title_suffix: str = "",
+               metric: str = "success"):
+    """Pareto of `metric` (default success; use 'coverage' for PushT, where strict
+    is_success is sparse and coverage carries the signal) vs NFE and vs latency."""
     methods = _methods_in(df)
+    if metric not in df.columns or df[metric].isna().all():
+        metric = "success"
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.2))
     for m in methods:
         sub = df[df["method"] == m]
@@ -71,7 +78,7 @@ def fig_pareto(df: pd.DataFrame, tasks: List[str], path: str, title_suffix: str 
         nfes = sorted(sub["nfe_req"].unique())
         xs, ys, los, his, lats = [], [], [], [], []
         for nfe in nfes:
-            M = _seed_matrix(df, m, tasks, nfe=nfe)
+            M = _seed_matrix(df, m, tasks, value=metric, nfe=nfe)
             if np.all(np.isnan(M)):
                 continue
             pt, lo, hi = stats.stratified_bootstrap_ci(np.nan_to_num(M, nan=np.nanmean(M)), reps=1500)
@@ -89,13 +96,13 @@ def fig_pareto(df: pd.DataFrame, tasks: List[str], path: str, title_suffix: str 
     for ax, xl in zip(axes, ["requested NFE (sampler steps / action)", "measured latency (ms / action, batch=1)"]):
         ax.set_xscale("log")
         ax.set_xlabel(xl)
-        ax.set_ylabel("success (IQM over seeds×tasks)")
+        ax.set_ylabel(f"{metric} (IQM over seeds×tasks)")
         ax.set_ylim(-0.03, 1.03)
         ax.grid(alpha=0.3, which="both")
-    axes[0].set_title("Success vs compute budget (NFE)")
-    axes[1].set_title("Success vs measured latency  (NFE ≠ latency)")
+    axes[0].set_title(f"{metric.capitalize()} vs compute budget (NFE)")
+    axes[1].set_title(f"{metric.capitalize()} vs measured latency  (NFE ≠ latency)")
     axes[0].legend(loc="lower right", fontsize=9)
-    fig.suptitle(f"Pareto: success vs inference budget{title_suffix}", fontsize=14, weight="bold")
+    fig.suptitle(f"Pareto: {metric} vs inference budget{title_suffix}", fontsize=14, weight="bold")
     fig.tight_layout()
     fig.savefig(path, dpi=140, bbox_inches="tight")
     plt.close(fig)
