@@ -66,13 +66,17 @@ python -c "import zipfile; zipfile.ZipFile('data/pusht.zip').extractall('data/')
 | flow (Euler) | **0.856** | 0.850 | 0.915 | 0.928 | 0.933 |
 | diffusion (DDIM) | **0.078** | 0.070 | 0.887 | 0.902 | 0.927 |
 | consistency (1-step蒸留) | 0.826 | 0.813 | (nfe4:0.841) | – | – |
+| **MeanFlow (from-scratch)** | **0.393** | **0.915** | (nfe4:0.906) | – | – |
 | regression (MSE) | 0.773 | – | – | – | – |
 
-（参考・厳密成功率 is_success の各手法ベスト：flow 0.57 / diffusion 0.47 / regression 0.43 / consistency 0.30。）
+（参考・厳密成功率 is_success の各手法ベスト：flow 0.57 / diffusion 0.47 / regression 0.43 / consistency 0.30 / MeanFlow 0.30。）
 
 → **実ベンチでも LT の主張が CI付きで再現**：(a) flow が**低NFE帯で diffusion を圧倒**
 （NFE=1で coverage 0.86 vs **0.08**、diffusion は NFE≥5 で追いつく）、(b) **consistency が1ステップで高coverage＋最小レイテンシ**、
 (c) **NFE≠レイテンシ**（右パネル）。高NFEでは三者が ~0.93 に接近。3シード層別ブートCIを帯で表示。
+- **few-stepは手法依存（蒸留 vs from-scratch）**：**MeanFlow は NFE=1 が弱い（0.39）が NFE=2 で 0.92（flow級）に急上昇**。
+  蒸留 consistency は NFE=1 から 0.83。→「1ステップ化が効くか」は蒸留か from-scratch かに依存（PLAN 2.5「1ステップ化の手法依存」）。
+  MeanFlow は naive-MSE で不安定→adaptive損失＋logit-normal時刻で安定化（`heads/meanflow.py`, `adaptive_p=0.5`）。
 - MLPバックボーン（`--backbone mlp`）だと coverage≈0.30 止まり → **時系列convで 0.93 まで改善**。
   さらに伸ばすなら DiffusionPolicy の Conditional UNet1D / Transformer に差し替え（`nets.CondConv1D` を参考に）。
 
