@@ -19,7 +19,7 @@
 | 項目 | 状態 |
 |---|---|
 | 共有ハーネス（`GenerativeHead`＋`CondMLP`/`CondConv1D`） | ✅ |
-| 4ヘッド（regression/diffusion[DDPM,DDIM]/flow[Euler,Heun]/consistency蒸留） | ✅ |
+| 5ヘッド（regression/diffusion[DDPM,DDIM]/flow[Euler,Heun]/consistency蒸留/**MeanFlow from-scratch**） | ✅ |
 | タスク：nav2d（閉ループ）/ distributional（obstacle,gaussians,arc） | ✅ |
 | rliable統計を自前実装（実rliableと数値一致を検証） | ✅ |
 | toyグリッド（run_experiment.py, smoke/light/full）＋勝負スライド4枚＋補助図 | ✅ |
@@ -32,6 +32,7 @@
 
 ## 3. 主要結果（数値）
 - **toy（light, 3seed×6bench）**：obstacleで回帰=0.000（平均の破綻）。P(flow>diffusion)@NFE2=0.69[0.67,0.74]（有意）/@NFE5=1.0。consistency@1=0.84。順位入れ替え（arc→flow / 他→consistency）。
+- **few-step手法依存（NFE=1）**：consistency(蒸留)@1=0.84 vs **MeanFlow(from-scratch)@1=0.48**（toy）／0.83 vs 0.39（PushT）。MeanFlowはNFE=2で急上昇（PushT 0.92）。→「1ステップ化は手法依存」(PLAN2.5)を実証。MeanFlowはnaive-MSEで不安定→adaptive損失で安定化（`adaptive_p=0.5`）。
 - **PushT（conv, 実機, 3seed・主指標coverage）**：**flowが低NFEでdiffusionを圧倒**（NFE1 coverage 0.86 vs 0.08、diffusionはNFE≥5で追いつく）、consistency 1ステップ0.83、高NFEで三者~0.93。CI付き。CSV `results/results_sim_pusht_conv_r30_s3.csv` / 図 `fig_sim_pusht_pareto.png`。手法比較動画でflow最安定（成功5/10）、regressionはep3/ep7でcov0.00の完全失敗。
   - ⚠ **注意（再発防止済み）**：以前 pixi検証スモークが `results_sim_pusht.csv` を上書きした不具合あり。`run_sim.py` は設定タグ付き出力＋「より完全な既存結果を上書きしない」ガードを追加済み。
 - **Lift（conv, 実機, 1seed・本番グリッド18分）**：全ヘッド success=0.000（原因特定済み＝§4）。
@@ -49,7 +50,7 @@
 ## 5. 次にできること（優先度順）
 1. **【Lift忠実化・本命】robosuite 1.4.1 を別env（py3.10系が無難）に固定** → `tasks/robomimic_lift.py::_get_env` を1.4 API（`from robosuite.controllers import load_controller_config; load_controller_config(default_controller="OSC_POSE")`）に分岐。train/eval obsが一致すればBCは解けるはず（obs→action学習可能を確認済み）。pixiに `feature.sim14` を足し別env化が綺麗。30〜60分・py3.12非互換リスクあり。
 2. **【PushTのCI化】** `run_sim.py --bench pusht --seeds 0 1 2` で多シード → 層別ブートストラップCI付きPareto。`viz.fig_pareto`は既にCI対応。~40分。
-3. **【MeanFlow追加】** PLAN§2.5「consistency FMとMeanFlow両方」。`heads/meanflow.py`（JVPでaverage velocity、`CondMLP(two_times=True)`既に対応）。少ステップの手法依存性を見せる。
+3. ~~【MeanFlow追加】~~ ✅ **完了**：`heads/meanflow.py`（JVPで average velocity恒等式＋adaptive損失で安定化）。toy/PushT両方で「NFE=1は手法依存」を実証済み。残るとすれば MeanFlow の NFE=1 品質改善（時刻分布・p_flow_ratio チューニング）。
 4. **【スライド化】** PLAN Part0-5に図を貼る（fig1〜6＋PushT実機＋動画）。
 5. （任意）2D vs 3D観測軸、サンプル効率（デモ数）軸の拡張。
 

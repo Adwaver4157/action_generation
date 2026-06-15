@@ -4,7 +4,8 @@
   "obstacle_flow-euler_best_success": 0.99025,
   "flow-euler_nfe_to_reach_0.9_dist": null,
   "diffusion-ddim_nfe_to_reach_0.9_dist": null,
-  "consistency_nfe1_success": 0.8401805555555556,
+  "consistency_nfe1_success": 0.8418194444444445,
+  "meanflow_nfe1_success": 0.4824166666666667,
   "P(flow>diffusion)@nfe2_dist": [
     0.685,
     0.667,

@@ -125,6 +125,13 @@ dead-zone=1.00）。diffusion/flow は両モードを復元し成功率 **~0.99*
 dead-zone=0.02、成功率 **0.84**）。集約では **consistency@NFE2 ≈ diffusion@NFE10**（ともに ~0.82）を
 **5倍少ないNFE**で達成（fig5）。
 
+**③′ ただし「1ステップ」は手法依存（蒸留 vs from-scratch）** — few-step を2系統で比較：
+- **consistency（flow蒸留）**：NFE=1 から強い（toy 0.84 / PushT実機 0.83）。
+- **MeanFlow（from-scratch・平均速度の恒等式）**：NFE=1 は弱い（toy **0.48** / PushT **0.39**）が、
+  **NFE=2 で急上昇**（toy obstacle 0.95・arc 1.00 / PushT **0.92**＝flow級）。
+→ **「1ステップ化が効く」結論は蒸留か from-scratch かに依存**（PLAN 2.5「1ステップ化の手法依存」を実証）。
+なお MeanFlow は naive-MSE では不安定（学習を増やすと悪化）で、論文の**adaptive損失＋logit-normal時刻**で安定化が要る点も留保。
+
 **④ ベンチ依存の順位入れ替え（fig3）** — NFE≈5 の勝者：
 - `arc`（曲がった多様体）→ **flow** が1位（直線ODEを5ステップで追従）
 - `obstacle/gaussians/detour/narrow/slalom` → **consistency** が1位
