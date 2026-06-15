@@ -41,16 +41,30 @@ class MeanFlowHead(GenerativeHead):
     family = "meanflow"
 
     def __init__(self, dim_act, dim_obs, hidden=256, n_blocks=4, backbone="mlp",
-                 action_dim=None, p_flow_ratio=0.75):
+                 action_dim=None, p_flow_ratio=0.75, adaptive_p=0.5, time_logit_std=1.0):
         super().__init__(dim_act, dim_obs)
         # two_times=True: the backbone consumes the interval endpoints (s, e).
         self.net = make_backbone(dim_act, dim_obs, backbone=backbone, action_dim=action_dim,
                                  hidden=hidden, n_blocks=n_blocks, two_times=True)
         self.p_flow_ratio = p_flow_ratio
+        # MeanFlow stabilization (Geng et al. 2025): the JVP target is a bootstrap, so
+        # an ADAPTIVE L2 loss (relative error, stop-grad denom) keeps a few hard samples
+        # from dominating and diverging the field; logit-normal time concentrates samples
+        # in the interior.  Without these, naive-MSE MeanFlow gets WORSE with more steps.
+        self.adaptive_p = adaptive_p
+        self.time_logit_std = time_logit_std
 
     def avg_velocity(self, x, s, e, cond):
         """Average-velocity field u(x, s, e); `s` is the primary time, `e` the target."""
         return self.net(x, s, cond, t2=e)
+
+    def _sample_interval(self, B, dev):
+        """Two times in (0,1) via logit-normal, returned sorted as (s<=e)."""
+        if self.time_logit_std > 0:
+            uu = torch.sigmoid(torch.randn(B, 2, device=dev) * self.time_logit_std)
+        else:
+            uu = torch.rand(B, 2, device=dev)
+        return uu.min(dim=1).values, uu.max(dim=1).values
 
     # ------------------------------------------------------------------ #
     def loss(self, x1, cond):
@@ -58,10 +72,7 @@ class MeanFlowHead(GenerativeHead):
         dev = x1.device
         x0 = torch.randn_like(x1)
         v = x1 - x0                                       # instantaneous (CFM) velocity
-        # interval [s, e] with s <= e, drawn as sorted uniforms
-        uu = torch.rand(B, 2, device=dev)
-        s = uu.min(dim=1).values                          # [B]
-        e = uu.max(dim=1).values                          # [B]
+        s, e = self._sample_interval(B, dev)              # interval [s, e], s <= e
         # anchor a fraction at s == e  => target reduces to plain flow matching (u = v)
         anchor = torch.rand(B, device=dev) < self.p_flow_ratio
         s = torch.where(anchor, e, s)
@@ -75,7 +86,10 @@ class MeanFlowHead(GenerativeHead):
         u_tgt = (v + (e - s).unsqueeze(-1) * du_ds).detach()      # stop-grad target
 
         pred = self.avg_velocity(xs, s, e, cond)
-        return ((pred - u_tgt) ** 2).mean()
+        err2 = ((pred - u_tgt) ** 2).mean(dim=-1)                  # [B] per-sample MSE
+        # adaptive (relative) weighting: w = 1 / (err2 + eps)^p, stop-grad on w
+        w = 1.0 / (err2.detach() + 1e-3) ** self.adaptive_p
+        return (w * err2).mean()
 
     # ------------------------------------------------------------------ #
     @torch.no_grad()
