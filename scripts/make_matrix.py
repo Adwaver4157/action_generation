@@ -29,14 +29,20 @@ LABEL = {"regression": "regression (MSE)", "diffusion-ddim": "diffusion (DDIM)",
          "flow-heun": "flow (Heun)", "meanflow": "MeanFlow (few-step)",
          "consistency": "consistency (few-step)"}
 
-PANELS = [
-    dict(csv="results/results.csv", task="obstacle", metric="success",
-         title="toy: obstacle (multimodal) — success"),
+# toy panel is always shown; sim panels are auto-included when their CSV exists.
+_TOY = dict(csv="results/results.csv", task="obstacle", metric="success",
+            title="toy: obstacle (multimodal) — success")
+_SIMS = [
     dict(csv="results/results_sim_pusht.csv", task="pusht", metric="coverage",
          title="PushT (real sim, 3 seeds) — coverage"),
     dict(csv="results/results_sim_lift.csv", task="lift", metric="success",
          title="Robomimic Lift (real sim) — success"),
+    dict(csv="results/results_sim_can.csv", task="can", metric="success",
+         title="Robomimic Can (real sim) — success"),
+    dict(csv="results/results_sim_square.csv", task="square", metric="success",
+         title="Robomimic Square (real sim) — success"),
 ]
+PANELS = [_TOY] + [p for p in _SIMS if os.path.exists(p["csv"])]
 
 
 def panel(ax, cfg):
@@ -67,16 +73,23 @@ def panel(ax, cfg):
 
 def main():
     os.makedirs("figures", exist_ok=True)
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.4), constrained_layout=True)
+    n = len(PANELS)
+    ncols = min(3, n)
+    nrows = (n + ncols - 1) // ncols
+    fig, axes = plt.subplots(nrows, ncols, figsize=(5.7 * ncols, 4.4 * nrows),
+                             constrained_layout=True, squeeze=False)
+    flat = axes.ravel()
     im = None
-    for ax, cfg in zip(axes, PANELS):
+    for ax, cfg in zip(flat, PANELS):
         im = panel(ax, cfg)
         print(f"[{cfg['task']}] {cfg['metric']}: rendered")
-    fig.colorbar(im, ax=axes, shrink=0.85, pad=0.02, label="success / coverage")
-    fig.get_layout_engine().set(w_pad=0.14, wspace=0.16)
+    for ax in flat[n:]:  # hide unused cells
+        ax.axis("off")
+    fig.colorbar(im, ax=axes, shrink=0.7, pad=0.02, label="success / coverage")
+    fig.get_layout_engine().set(w_pad=0.14, h_pad=0.12, wspace=0.16, hspace=0.12)
     fig.suptitle("Method × NFE performance matrix  —  low NFE: flow ≫ diffusion  ·  "
                  "high NFE: converge  ·  few-step heads (consistency / MeanFlow) at NFE≤4",
-                 fontsize=12.5)
+                 fontsize=13)
     out = "figures/fig_matrix.png"
     fig.savefig(out, dpi=130)
     print("saved", out)

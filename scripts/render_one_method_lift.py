@@ -28,7 +28,7 @@ import numpy as np
 from PIL import Image
 
 from genpolicy.heads import build_head
-from genpolicy.tasks.robomimic_lift import ACT_DIM, make_lift_task
+from genpolicy.tasks.robomimic import make_robomimic_task
 from genpolicy.train import TrainConfig, train_head
 from genpolicy.utils import set_seed
 
@@ -70,7 +70,7 @@ def render_rollout(policy_fn, task, env, seed, size, every, camera, max_steps):
     grab()
     while steps < max_steps and not done:
         obs_vec = np.concatenate(list(hist))[None, :].astype(np.float32)
-        chunk = policy_fn(obs_vec)[0].reshape(task.pred_horizon, ACT_DIM)
+        chunk = policy_fn(obs_vec)[0].reshape(task.pred_horizon, task.action_dim)
         for j in range(task.action_horizon):
             obs, r, env_done, info = env.step(np.clip(chunk[j], -1.0, 1.0).astype(np.float32))
             steps += 1
@@ -90,6 +90,7 @@ def render_rollout(policy_fn, task, env, seed, size, every, camera, max_steps):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--head", required=True)
+    ap.add_argument("--bench", default="lift")
     ap.add_argument("--base", type=int, default=3000)
     ap.add_argument("--episodes", type=int, default=6)
     ap.add_argument("--steps", type=int, default=8000)
@@ -98,13 +99,14 @@ def main():
     ap.add_argument("--every", type=int, default=3)
     ap.add_argument("--camera", default="agentview")
     ap.add_argument("--max-steps", type=int, default=200)
-    ap.add_argument("--outdir", default="data/render_lift")
+    ap.add_argument("--outdir", default=None, help="default: data/render_<bench>")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
+    args.outdir = args.outdir or f"data/render_{args.bench}"
     d = os.path.join(args.outdir, args.head)
     os.makedirs(d, exist_ok=True)
 
-    task = make_lift_task(max_steps=args.max_steps)
+    task = make_robomimic_task(args.bench, max_steps=args.max_steps)
     O, A = task.make_dataset(0, seed=0)
     pol = train_policy(args.head, task, O, A, args.steps, args.device)
     samp = {"diffusion": "ddim", "flow": "euler"}.get(args.head, "auto")

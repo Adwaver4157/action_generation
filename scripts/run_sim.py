@@ -30,19 +30,22 @@ from genpolicy.train import TrainConfig, train_head
 from genpolicy.utils import set_seed
 
 
+ROBOMIMIC_BENCHES = ["lift", "can", "square", "tool_hang", "transport"]
+
+
 def make_task(bench: str):
     if bench == "pusht":
         from genpolicy.tasks.pusht import make_pusht_task
         return make_pusht_task()
-    if bench == "lift":
-        from genpolicy.tasks.robomimic_lift import make_lift_task
-        return make_lift_task()
-    raise ValueError(f"unknown bench {bench!r} (use pusht|lift)")
+    if bench in ROBOMIMIC_BENCHES:
+        from genpolicy.tasks.robomimic import make_robomimic_task
+        return make_robomimic_task(bench)
+    raise ValueError(f"unknown bench {bench!r} (use pusht|{'|'.join(ROBOMIMIC_BENCHES)})")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bench", required=True, choices=["pusht", "lift"])
+    ap.add_argument("--bench", required=True, choices=["pusht"] + ROBOMIMIC_BENCHES)
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--rollouts", type=int, default=20)
     ap.add_argument("--seeds", type=int, nargs="+", default=[0])

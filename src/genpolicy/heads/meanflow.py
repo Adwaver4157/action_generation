@@ -49,8 +49,18 @@ class MeanFlowHead(GenerativeHead):
         self.p_flow_ratio = p_flow_ratio
         # MeanFlow stabilization (Geng et al. 2025): the JVP target is a bootstrap, so
         # an ADAPTIVE L2 loss (relative error, stop-grad denom) keeps a few hard samples
-        # from dominating and diverging the field; logit-normal time concentrates samples
-        # in the interior.  Without these, naive-MSE MeanFlow gets WORSE with more steps.
+        # from dominating and diverging the field.  Without it, naive-MSE MeanFlow gets
+        # WORSE with more steps.
+        #
+        # Time sampling controls an NFE=1 trade-off (sweep: scripts/tune_meanflow.py).
+        # NFE=1 evaluates the FULL interval u(x0,0,1).  `time_logit_std>0` (logit-normal)
+        # concentrates (s,e) in the interior -> well-CALIBRATED on unimodal data (NFE=1 std
+        # tracks sigma, ~NFE-invariant) but the full-interval jump is under-trained, so
+        # multimodal NFE=1 mode-coverage is weak.  `time_logit_std=0` (uniform) trains wide
+        # intervals -> ~2x better MULTIMODAL NFE=1 success (toy mean 0.21->0.46; arc
+        # 0.10->0.96) BUT OVERSHOOTS the variance on unimodal data.  So the default stays
+        # logit-normal (calibration / unimodal sims like Lift/Can); set time_logit_std=0
+        # when NFE=1 multimodal coverage matters more than calibration.
         self.adaptive_p = adaptive_p
         self.time_logit_std = time_logit_std
 
@@ -59,7 +69,8 @@ class MeanFlowHead(GenerativeHead):
         return self.net(x, s, cond, t2=e)
 
     def _sample_interval(self, B, dev):
-        """Two times in (0,1) via logit-normal, returned sorted as (s<=e)."""
+        """Two times in (0,1), returned sorted as (s<=e). Uniform by default (std=0);
+        logit-normal (interior-concentrated) when time_logit_std>0."""
         if self.time_logit_std > 0:
             uu = torch.sigmoid(torch.randn(B, 2, device=dev) * self.time_logit_std)
         else:
