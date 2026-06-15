@@ -32,7 +32,8 @@
 
 ## 3. 主要結果（数値）
 - **toy（light, 3seed×6bench）**：obstacleで回帰=0.000（平均の破綻）。P(flow>diffusion)@NFE2=0.69[0.67,0.74]（有意）/@NFE5=1.0。consistency@1=0.84。順位入れ替え（arc→flow / 他→consistency）。
-- **PushT（conv, 実機, 1seed）**：flowが低NFEでdiffusion超え（NFE1: 0.37 vs 0.00 / NFE5: 0.63 vs 0.40）。最良coverage 0.94。手法比較動画でflow最安定（成功5/10）、regressionはep3/ep7でcov0.00の完全失敗。
+- **PushT（conv, 実機, 3seed・主指標coverage）**：**flowが低NFEでdiffusionを圧倒**（NFE1 coverage 0.86 vs 0.08、diffusionはNFE≥5で追いつく）、consistency 1ステップ0.83、高NFEで三者~0.93。CI付き。CSV `results/results_sim_pusht_conv_r30_s3.csv` / 図 `fig_sim_pusht_pareto.png`。手法比較動画でflow最安定（成功5/10）、regressionはep3/ep7でcov0.00の完全失敗。
+  - ⚠ **注意（再発防止済み）**：以前 pixi検証スモークが `results_sim_pusht.csv` を上書きした不具合あり。`run_sim.py` は設定タグ付き出力＋「より完全な既存結果を上書きしない」ガードを追加済み。
 - **Lift（conv, 実機, 1seed・本番グリッド18分）**：全ヘッド success=0.000（原因特定済み＝§4）。
 - 図：`figures/`（fig1〜6、fig_sim_pusht_pareto、fig_sim_lift_pareto、pusht_videos/）。CSV：`results/`。
 

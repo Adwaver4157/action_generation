@@ -150,9 +150,10 @@ open-loop dist ほど NFE が鋭く効かない。→ PLAN Part 3 の「閉ル�
 .venv/bin/python scripts/run_sim.py --bench pusht --backbone conv --steps 12000 --rollouts 30  # gym_pusht（MuJoCo不要）
 .venv/bin/python scripts/run_sim.py --bench lift  --backbone conv --steps 8000  --rollouts 25  # robosuite/MuJoCo
 ```
-- **PushT**（`tasks/pusht.py`）：時系列convバックボーンで **LTの主張を実ベンチで再現** ＝
-  flowが低NFEでdiffusionを明確に上回る（NFE1: **0.37 vs 0.00**、NFE5: 0.63 vs 0.40）、consistencyが最小レイテンシ帯、
-  NFE≠レイテンシ。最良 coverage **0.94**（MLPは0.30止まり）。
+- **PushT**（`tasks/pusht.py`）：時系列convバックボーン・**3シード**で **LTの主張を実ベンチ＋CI付きで再現**
+  （主指標coverage）＝ **flowが低NFEでdiffusionを圧倒**（NFE1 coverage **0.86 vs 0.08**、diffusionはNFE≥5で追いつく）、
+  consistencyが1ステップで高coverage＋最小レイテンシ、NFE≠レイテンシ、高NFEで三者~0.93（MLPは0.30止まり）。
+  CSV `results/results_sim_pusht_conv_r30_s3.csv`、図 `figures/fig_sim_pusht_pareto.png`。
 - **Lift**（`tasks/robomimic_lift.py`）：robosuite 1.5.2+MuJoCo でパイプライン完動（学習→実機NFEスイープ→図）。
   ただし**本番グリッドは全ヘッド success=0**。原因は診断済み＝**robosuite版不整合**（観測関数＋32次元state配置が
   データセット版と1.5.2で変わる）。dynamicsは忠実（GT再生10/10）かつ obs→action は学習可能（train-MSE≈0.07）だが、

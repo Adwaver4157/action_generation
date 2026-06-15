@@ -58,19 +58,22 @@ python -c "import zipfile; zipfile.ZipFile('data/pusht.zip').extractall('data/')
 - obs=state(5)=[agent_xy, block_xy, block_angle]、act=target位置(2)∈[0,512]、`info['is_success']`/`coverage`。
 - 観測履歴2フレーム・予測16・実行8の受容ホライズン（Diffusion Policy 標準）。
 
-**検証済み実測（conv バックボーン・12000step・各30 rollout・1シード）**：成功率=coverage≥0.95。
+**検証済み実測（conv・12000step・各30 rollout・3シード、IQM）**：主指標は **coverage**
+（PushTの厳密 is_success≥0.95 は疎なので coverage で勝負を見る）。CSV: `results/results_sim_pusht_conv_r30_s3.csv`、図: `figures/fig_sim_pusht_pareto.png`。
 
-| 手法＼NFE | 1 | 2 | 5 | 10 | 50 | coverage(最良) |
-|---|---|---|---|---|---|---|
-| flow (Euler) | **0.37** | 0.30 | **0.63** | 0.60 | **0.67** | 0.94 |
-| diffusion (DDIM) | 0.00 | 0.00 | 0.40 | 0.40 | 0.50 | 0.93 |
-| consistency (1-step蒸留) | 0.17 | 0.37 | – | – | – | 0.88 |
-| regression (MSE) | 0.47 | – | – | – | – | 0.74 |
+| 手法＼NFE（coverage IQM） | 1 | 2 | 5 | 10 | 50 |
+|---|---|---|---|---|---|
+| flow (Euler) | **0.856** | 0.850 | 0.915 | 0.928 | 0.933 |
+| diffusion (DDIM) | **0.078** | 0.070 | 0.887 | 0.902 | 0.927 |
+| consistency (1-step蒸留) | 0.826 | 0.813 | (nfe4:0.841) | – | – |
+| regression (MSE) | 0.773 | – | – | – | – |
 
-→ **実ベンチでも LT の主張が再現**：(a) flow が**低NFE帯で diffusion を明確に上回る**（NFE=1で 0.37 vs 0.00、
-NFE=5で 0.63 vs 0.40）、(b) **consistency が最小レイテンシ帯**（NFE=1, 0.99ms）、(c) **NFE≠レイテンシ**
-（flow@50=62ms vs diffusion@50=104ms）。高NFEでは三者が接近。
-- MLPバックボーン（`--backbone mlp`）だと coverage≈0.30 止まり → **時系列convで 0.94 まで改善**。
+（参考・厳密成功率 is_success の各手法ベスト：flow 0.57 / diffusion 0.47 / regression 0.43 / consistency 0.30。）
+
+→ **実ベンチでも LT の主張が CI付きで再現**：(a) flow が**低NFE帯で diffusion を圧倒**
+（NFE=1で coverage 0.86 vs **0.08**、diffusion は NFE≥5 で追いつく）、(b) **consistency が1ステップで高coverage＋最小レイテンシ**、
+(c) **NFE≠レイテンシ**（右パネル）。高NFEでは三者が ~0.93 に接近。3シード層別ブートCIを帯で表示。
+- MLPバックボーン（`--backbone mlp`）だと coverage≈0.30 止まり → **時系列convで 0.93 まで改善**。
   さらに伸ばすなら DiffusionPolicy の Conditional UNet1D / Transformer に差し替え（`nets.CondConv1D` を参考に）。
 
 ## ② Robomimic Lift（robosuite/MuJoCo。低次元obsなら描画不要）
