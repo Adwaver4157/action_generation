@@ -188,6 +188,63 @@ def test_conv_backbone_trains_and_samples():
     assert s.shape == (10, H * ad) and np.isfinite(s).all()
 
 
+def test_meanflow_trains_and_samples_shapes():
+    """MeanFlow head builds, trains a few steps, and samples finite actions (mlp + conv)."""
+    import torch
+
+    from genpolicy.heads import build_head
+    from genpolicy.train import TrainConfig, train_head
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    t = make_dist_task("gaussians")
+    O, A = t.make_dataset(2000, seed=0)
+    cfg = TrainConfig(steps=60, batch_size=128, device=dev)
+    pol = train_head(build_head("meanflow", t.dim_act, t.dim_obs), O, A, cfg)
+    obs = t.eval_obs(100, seed=0)
+    for nfe in (1, 2, 4):
+        a = pol.sample_actions(obs, nfe=nfe)
+        assert a.shape == (100, t.dim_act) and np.isfinite(a).all()
+
+    # conv backbone: the JVP must also work through GroupNorm / 1D conv
+    rng = np.random.default_rng(0)
+    N, H, ad = 600, 6, 4
+    cobs = rng.normal(size=(N, 8)).astype(np.float32)
+    cact = rng.normal(size=(N, H * ad)).astype(np.float32)
+    chead = build_head("meanflow", H * ad, 8, backbone="conv", action_dim=ad, hidden=64, n_blocks=2)
+    cpol = train_head(chead, cobs, cact, TrainConfig(steps=40, batch_size=128, device=dev))
+    s = cpol.sample_actions(cobs[:10], nfe=1)
+    assert s.shape == (10, H * ad) and np.isfinite(s).all()
+
+
+def test_meanflow_recovers_gaussian_one_step():
+    """The average-velocity identity is correct end-to-end: MeanFlow's NFE=1 jump
+    reproduces a Gaussian's per-dim mean & std and is ~NFE-invariant (1-step ~ 4-step).
+    A wrong sign / JVP in the identity breaks the std here."""
+    import torch
+
+    from genpolicy.heads import build_head
+    from genpolicy.train import TrainConfig, train_head
+
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    torch.manual_seed(0)                                           # seed head init + path noise
+    rng = np.random.default_rng(0)
+    N = 8000
+    sigma = np.array([0.5, 1.5], np.float32)
+    act = (rng.normal(size=(N, 2)).astype(np.float32) * sigma)      # N(0, diag(sigma^2))
+    obs = np.zeros((N, 1), np.float32)                              # unconditional
+    head = build_head("meanflow", 2, 1, hidden=128, n_blocks=2)
+    pol = train_head(head, obs, act, TrainConfig(steps=1500, batch_size=256, device=dev))
+
+    o = np.zeros((8000, 1), np.float32)
+    a1 = pol.sample_actions(o, nfe=1)
+    a4 = pol.sample_actions(o, nfe=4)
+    # Thresholds discriminate the correct identity from a wrong sign / broken JVP, which
+    # overshoot the std to ~2.2-4.1 (sign=-1 / pure-flow@1) -- here std must track sigma.
+    assert np.abs(a1.mean(0)).max() < 0.4, a1.mean(0)             # mean ~ 0
+    assert np.all(np.abs(a1.std(0) - sigma) < 0.5), (a1.std(0), sigma)   # std ~ sigma (1-step)
+    assert np.all(np.abs(a1.std(0) - a4.std(0)) < 0.5), (a1.std(0), a4.std(0))  # ~NFE-invariant
+
+
 def test_vectorized_rollout_matches_sequential_semantics():
     """rollout_batch and rollout agree on a deterministic straight-line policy."""
     b = make_nav_benchmark("detour")

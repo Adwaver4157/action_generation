@@ -25,6 +25,7 @@ SWEEP: Dict[str, List[tuple]] = {
     "regression": [("auto", [1])],
     "diffusion": [("ddim", [1, 2, 5, 10, 50, 100]), ("ddpm", [2, 5, 10, 50, 100])],
     "flow": [("euler", [1, 2, 5, 10, 50, 100]), ("heun", [10, 50])],
+    "meanflow": [("auto", [1, 2, 4])],
     "consistency": [("auto", [1, 2, 4])],
 }
 
@@ -34,6 +35,7 @@ NAV_SWEEP: Dict[str, List[tuple]] = {
     "regression": [("auto", [1])],
     "diffusion": [("ddim", [1, 2, 5, 10, 50])],
     "flow": [("euler", [1, 2, 5, 10, 50])],
+    "meanflow": [("auto", [1, 2, 4])],
     "consistency": [("auto", [1, 2, 4])],
 }
 

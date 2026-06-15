@@ -26,9 +26,11 @@ METHOD_STYLE = {
     "diffusion-ddpm": dict(color="#17becf", marker="s", label="diffusion (DDPM)"),
     "flow-euler": dict(color="#ff7f0e", marker="^", label="flow (Euler)"),
     "flow-heun": dict(color="#d62728", marker="v", label="flow (Heun)"),
+    "meanflow": dict(color="#9467bd", marker="P", label="MeanFlow (few-step)"),
     "consistency": dict(color="#2ca02c", marker="D", label="consistency (few-step)"),
 }
-METHOD_ORDER = ["regression", "diffusion-ddim", "diffusion-ddpm", "flow-euler", "flow-heun", "consistency"]
+METHOD_ORDER = ["regression", "diffusion-ddim", "diffusion-ddpm", "flow-euler",
+                "flow-heun", "meanflow", "consistency"]
 
 
 def _style(m):
@@ -145,7 +147,7 @@ def fig_perf_profile(df: pd.DataFrame, tasks: List[str], path: str, nfes=(1, 5))
 # --------------------------------------------------------------------------- #
 def fig_rank_reversal(df: pd.DataFrame, path: str, nfe: int = 5,
                       methods: Optional[List[str]] = None):
-    methods = methods or ["diffusion-ddim", "flow-euler", "consistency"]
+    methods = methods or ["diffusion-ddim", "flow-euler", "meanflow", "consistency"]
     methods = [m for m in methods if m in set(df["method"])]
     tasks = sorted(df["task"].unique(), key=lambda t: (df[df.task == t]["task_family"].iloc[0], t))
     # success per (task, method) at the chosen NFE (consistency uses min(nfe,4))

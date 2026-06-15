@@ -44,10 +44,13 @@ HEAD_KW = dict(hidden=256, n_blocks=4)
 
 
 def train_all_heads(task, data, cfg):
-    """Train the 4 heads on one task/seed (flow before its consistency student)."""
+    """Train every head on one task/seed (flow before its consistency student).
+
+    regression/diffusion/flow/meanflow are from-scratch; consistency distills flow.
+    """
     O, A = data
     pols = {}
-    for fam in ["regression", "diffusion", "flow"]:
+    for fam in ["regression", "diffusion", "flow", "meanflow"]:
         set_seed(cfg_seed_of(cfg))
         head = build_head(fam, task.dim_act, task.dim_obs, **HEAD_KW)
         pols[fam] = train_head(head, O, A, cfg)
@@ -107,9 +110,10 @@ def summarize(df: pd.DataFrame) -> dict:
         mm = dist[dist.method == m].groupby("nfe_req")["success"].mean()
         reached = [int(n) for n, v in mm.items() if v >= 0.9]
         s[f"{m}_nfe_to_reach_0.9_dist"] = min(reached) if reached else None
-    # consistency 1-step
-    cc = df[(df.method == "consistency") & (df.nfe_req == 1)]["success"]
-    s["consistency_nfe1_success"] = float(cc.mean()) if len(cc) else None
+    # few-step heads at NFE=1 (distilled consistency vs from-scratch meanflow)
+    for m in ["consistency", "meanflow"]:
+        cc = df[(df.method == m) & (df.nfe_req == 1)]["success"]
+        s[f"{m}_nfe1_success"] = float(cc.mean()) if len(cc) else None
     # probability of improvement flow vs diffusion at low NFE (over dist tasks)
     for nfe in [2, 5]:
         tasks = sorted(dist.task.unique())
@@ -229,7 +233,8 @@ def main():
     figs.append(viz.fig_aggregate_ci(df[df.task_family == "dist"], dist_tasks,
                                      os.path.join(figdir, "fig5_aggregate_ci.png"),
                                      nfe_pick={"flow-euler": 5, "diffusion-ddim": 10,
-                                               "consistency": 2, "diffusion-ddpm": 10, "flow-heun": 10}))
+                                               "consistency": 2, "meanflow": 2,
+                                               "diffusion-ddpm": 10, "flow-heun": 10}))
     if nav_trajs is not None:
         nb, trajs = nav_trajs
         figs.append(viz.fig_nav_rollouts(nb, trajs, os.path.join(figdir, "fig6_nav_rollouts.png")))

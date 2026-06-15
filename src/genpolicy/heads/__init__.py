@@ -5,17 +5,20 @@ from .base import GenerativeHead
 from .consistency import ConsistencyHead
 from .diffusion import DiffusionHead
 from .flow import FlowHead
+from .meanflow import MeanFlowHead
 from .regression import RegressionHead
 
 HEADS = {
     "regression": RegressionHead,
     "diffusion": DiffusionHead,
     "flow": FlowHead,
+    "meanflow": MeanFlowHead,
     "consistency": ConsistencyHead,
 }
 
 # consistency is distilled from a flow teacher, so it is trained *after* flow.
-TRAIN_ORDER = ["regression", "diffusion", "flow", "consistency"]
+# meanflow is from-scratch (no teacher), so it can train in any order.
+TRAIN_ORDER = ["regression", "diffusion", "flow", "meanflow", "consistency"]
 
 
 def build_head(family: str, dim_act: int, dim_obs: int, **kw) -> GenerativeHead:
@@ -26,5 +29,5 @@ def build_head(family: str, dim_act: int, dim_obs: int, **kw) -> GenerativeHead:
 
 __all__ = [
     "GenerativeHead", "RegressionHead", "DiffusionHead", "FlowHead",
-    "ConsistencyHead", "HEADS", "TRAIN_ORDER", "build_head",
+    "MeanFlowHead", "ConsistencyHead", "HEADS", "TRAIN_ORDER", "build_head",
 ]
